@@ -2,7 +2,8 @@ name: Unzip site
 on:
   push:
     paths:
-      - 'row110-site.zip'
+      - 'row110-fixed.zip'
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -10,14 +11,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extract ZIP to repo root
+      - name: Extract ZIP to repo root and verify
         run: |
-          unzip -o row110-site.zip
-          rm row110-site.zip
+          set -e
+          test -f row110-fixed.zip
+          unzip -l row110-fixed.zip
+          rm -rf /tmp/extract
+          mkdir -p /tmp/extract
+          unzip -o row110-fixed.zip -d /tmp/extract
+          TOP=$(find /tmp/extract -mindepth 1 -maxdepth 1 -type d | head -1)
+          COUNT=$(find /tmp/extract -mindepth 1 -maxdepth 1 | wc -l)
+          SRC=/tmp/extract
+          if [ "$COUNT" = "1" ] && [ -n "$TOP" ] && [ -f "$TOP/index.html" ]; then SRC="$TOP"; fi
+          test -f "$SRC/index.html"
+          cp -a "$SRC"/. .
+          rm -f row110-fixed.zip
+          if grep -RIniE 'basalt|brick' . --exclude-dir=.git --exclude-dir=.github --include='*.html' --include='*.txt' --include='*.md' --include='*.svg' --include='*.css' --include='*.js' --include='*.json' --include='*.xml'; then echo 'Forbidden Basalt/Brick text found'; exit 1; fi
+          if find . -path ./.git -prune -o -path ./.github -prune -o \( -iname '*basalt*' -o -iname '*brick*' \) -print | grep -q .; then echo 'Forbidden Basalt/Brick filename found'; exit 1; fi
+          echo 'Verified no Basalt/Brick in extracted text files or filenames'
       - name: Commit extracted files
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Extract site files" || echo "Nothing to commit"
+          git diff --cached --quiet || git commit -m "Extract corrected site files to root"
           git push
